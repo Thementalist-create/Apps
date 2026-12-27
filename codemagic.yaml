@@ -1,0 +1,42 @@
+workflows:
+  inkprint-ios:
+    name: Build INKPRINT iOS (.ipa)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      node: 20
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Download latest INKPRINT web app
+        script: |
+          for f in $(curl -fsSL https://inkprint.andreiduduc.workers.dev/www-files.txt); do
+            mkdir -p "www/$(dirname "$f")"
+            curl -fsSL "https://inkprint.andreiduduc.workers.dev/$f" -o "www/$f"
+          done
+      - name: Install Capacitor & iOS
+        script: |
+          npm install
+          npx cap add ios
+          npx cap sync ios
+      - name: Configure Bluetooth Permissions & Icon
+        script: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'INKPRINT uses Bluetooth to connect to your thermal printer.'" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothPeripheralUsageDescription string 'INKPRINT uses Bluetooth to print predictions.'" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string 'bluetooth-central'" "$PLIST" || true
+          sips -z 1024 1024 www/icons/icon-512.png --out ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png || true
+      - name: CocoaPods & Build Unsigned App
+        script: |
+          cd ios/App
+          pod install --repo-update
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" build
+      - name: Package INKPRINT.ipa
+        script: |
+          APP_PATH=$(find ios/App/build/Build/Products/Release-iphoneos -name "*.app" -maxdepth 2 | head -n 1)
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y INKPRINT.ipa Payload
+    artifacts:
+      - INKPRINT.ipa
