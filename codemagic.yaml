@@ -30,8 +30,9 @@ workflows:
       - name: CocoaPods & Build Unsigned App
         script: |
           cd ios/App
+          sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '15.0'/g" Podfile
           pod install --repo-update
-          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" build
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" build
       - name: Package INKPRINT.ipa
         script: |
           APP_PATH=$(find ios/App/build/Build/Products/Release-iphoneos -name "*.app" -maxdepth 2 | head -n 1)
