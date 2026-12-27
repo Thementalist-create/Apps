@@ -1,0 +1,22 @@
+{
+  "appId": "com.inkprint.mentalism",
+  "appName": "INKPRINT",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#0B0B0D",
+    "preferredContentMode": "mobile",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Căutare imprimante termice…",
+        "cancel": "Anulează",
+        "availableDevices": "Imprimante Bluetooth găsite",
+        "noDeviceFound": "Nicio imprimantă găsită"
+      }
+    }
+  }
+}
