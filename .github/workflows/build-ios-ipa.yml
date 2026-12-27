@@ -1,0 +1,100 @@
+name: Build INKPRINT iOS (.ipa)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate InkPrint-iOS project
+        id: proj
+        run: |
+          if [ -f "package.json" ]; then
+            DIR="."
+          else
+            FOUND=$(find . -maxdepth 4 -name "package.json" | head -n 1)
+            if [ -z "$FOUND" ]; then
+              echo "ERROR: package.json not found in repo!"
+              ls -la
+              exit 1
+            fi
+            DIR=$(dirname "$FOUND")
+          fi
+          echo "Using project dir: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Capacitor & Native Bluetooth LE
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: npm install
+
+      - name: Generate iOS Xcode project
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Configure iOS CoreBluetooth Permissions & App Icon
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :NSBluetoothAlwaysUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'INKPRINT uses Bluetooth to connect and print handwritten predictions to your thermal printer.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSBluetoothPeripheralUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothPeripheralUsageDescription string 'INKPRINT uses Bluetooth to communicate with your pocket thermal printer.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string 'bluetooth-central'" "$PLIST"
+
+          ICON_SRC="www/icons/icon-512.png"
+          ICON_DST="ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
+          if [ -f "$ICON_SRC" ] && [ -d "$(dirname "$ICON_DST")" ]; then
+            sips -z 1024 1024 "$ICON_SRC" --out "$ICON_DST"
+          fi
+
+      - name: Install CocoaPods dependencies
+        working-directory: ${{ steps.proj.outputs.dir }}/ios/App
+        run: pod install --repo-update
+
+      - name: Build Unsigned Release App (.app)
+        working-directory: ${{ steps.proj.outputs.dir }}/ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            build
+
+      - name: Package INKPRINT.ipa
+        run: |
+          APP_PATH=$(find "${{ steps.proj.outputs.dir }}/ios/App/build/Build/Products/Release-iphoneos" -name "*.app" -maxdepth 2 | head -n 1)
+          echo "Found app bundle: $APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y INKPRINT.ipa Payload
+          ls -lh INKPRINT.ipa
+
+      - name: Upload INKPRINT.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: INKPRINT-iOS-IPA
+          path: INKPRINT.ipa
+          retention-days: 30
